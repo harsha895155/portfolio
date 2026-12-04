@@ -649,7 +649,8 @@
     var fl = document.querySelector('.fl');
     if (fl && P.education && P.education[0]) {
       var edu = P.education[0];
-      fl.innerHTML = '📍 ' + esc(edu.institution) + ' &middot; ' + esc(edu.location || (P.contact && P.contact.location) || 'Nellore, AP');
+      var location = edu.location || (P.contact && P.contact.location);
+      fl.innerHTML = '📍 ' + esc(edu.institution) + (location ? ' &middot; ' + esc(location) : '');
     }
   }
 
@@ -1022,24 +1023,82 @@
     }
   });
 
-  // Live profile fetch to ensure admin updates display immediately on portfolio
+  // Recheck the published record on navigation, tab return and reconnect.
+  // Never replace a successful live response with the deployment snapshot
+  // when a later request fails.
   function loadAndInit() {
-    init();
-    if (typeof fetch === 'function' && !window.__PREVIEW_MODE__) {
-      // GitHub Pages hosts only static files; canonical Vercel serves the API.
-      var previewingMirror = window.location.hostname === 'harsha895155.github.io';
-      var apiOrigin = previewingMirror ? 'https://harsha10003-portfolio.vercel.app' : '';
-      fetch(apiOrigin + '/api/profile', { cache: 'no-store', credentials: 'omit' })
-        .then(function (res) { return res.ok ? res.json() : null; })
+    if (window.__PREVIEW_MODE__ || typeof fetch !== 'function') {
+      init();
+      return;
+    }
+    var canonical = 'harsha10003-portfolio.vercel.app';
+    var mirror = window.location.hostname === 'harsha895155.github.io';
+    var hosted = mirror || window.location.hostname === canonical;
+    var apiOrigin = mirror ? 'https://' + canonical : '';
+    var lastProfile = null;
+    var rendered = false;
+    var pending = false;
+
+    function indicateOffline(show) {
+      var notice = document.getElementById('portfolio-live-status');
+      if (!notice && show) {
+        notice = document.createElement('div');
+        notice.id = 'portfolio-live-status';
+        notice.setAttribute('role', 'status');
+        notice.style.cssText = 'position:fixed;bottom:1rem;left:1rem;right:1rem;z-index:9999;max-width:36rem;margin:auto;padding:.75rem 1rem;border-radius:.5rem;background:#171722;color:#fff;border:1px solid #d4a843';
+        notice.textContent = 'Live updates are temporarily unavailable. You may be seeing an older version.';
+        document.body.appendChild(notice);
+      }
+      if (notice) notice.hidden = !show;
+    }
+
+    function refreshPublished() {
+      if (pending) return;
+      pending = true;
+      var options = { cache: 'no-store', credentials: 'omit' };
+      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        options.signal = AbortSignal.timeout(6000);
+      }
+      fetch(apiOrigin + '/api/profile', options)
+        .then(function (res) {
+          if (!res.ok || (hosted && res.headers.get('X-Portfolio-Source') === 'bundled')) {
+            throw new Error('Live portfolio temporarily unavailable');
+          }
+          return res.json();
+        })
         .then(function (json) {
-          if (json && json.success && json.data) {
+          if (!json || !json.success || !json.data) throw new Error('Missing profile');
+          var next = JSON.stringify(json.data);
+          if (!rendered || next !== lastProfile) {
             window.PROFILE = json.data;
             init();
-            restoreScrollPosition();
+            rendered = true;
+            lastProfile = next;
           }
+          indicateOffline(false);
         })
-        .catch(function () {});
+        .catch(function () {
+          if (!rendered) {
+            init();
+            rendered = true;
+          }
+          indicateOffline(hosted);
+        })
+        .finally(function () { pending = false; });
     }
+
+    if (!hosted) {
+      init();
+      rendered = true;
+    }
+    refreshPublished();
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) refreshPublished();
+    });
+    window.addEventListener('pageshow', function (event) {
+      if (event.persisted) refreshPublished();
+    });
+    window.addEventListener('online', refreshPublished);
   }
 
   if (document.readyState === 'loading') {

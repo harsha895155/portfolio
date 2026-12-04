@@ -195,12 +195,12 @@
           if (cloudJson.data.supabaseConnected) {
             statusEl.innerHTML = '<span style="color:#4ade80;">☁️ Supabase Synced</span>';
             badgeEl.style.borderColor = 'rgba(74, 222, 128, 0.5)';
-            badgeEl.title = 'Persistent Supabase Cloud Database active. All changes are stored in the cloud and persist indefinitely.';
+            badgeEl.title = 'Persistent Supabase Cloud Database active. Saved draft content and published content persist across restarts.';
           } else {
             const reason = cloudJson.data?.message || 'Supabase credentials not active';
-            statusEl.innerHTML = '<span style="color:#f87171;">⚠️ Ephemeral Disk Only</span>';
+            statusEl.innerHTML = '<span style="color:#f87171;">⚠️ Cloud saves unavailable</span>';
             badgeEl.style.borderColor = 'rgba(239, 68, 68, 0.6)';
-            badgeEl.title = 'Warning: ' + reason + '. Set SUPABASE_URL and SUPABASE_KEY in Render Environment Variables.';
+            badgeEl.title = 'Warning: ' + reason + '. The live site cannot confirm saves while the database is unavailable.';
           }
         }
       } catch (_) {}
@@ -6270,107 +6270,41 @@
     extractCandidateIdFromOfferLetter(fileInput.files[0]);
   });
 
-  // Universal Draft Section Saver
-  async function saveSectionDraft(sectionKey, data, label) {
-    const res = await fetch('/api/profile/draft', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ [sectionKey]: data })
-    });
-    const json = await res.json();
-    if (res.ok && json.success) {
-      showToast(`✓ ${label || sectionKey} saved to draft!`, 'success');
-      if (json.data) {
-        currentDraftProfile = json.data;
-      } else if (currentDraftProfile) {
-        currentDraftProfile[sectionKey] = data;
-      }
-      await loadDashboard();
-      return true;
-    } else {
-      throw new Error(json.message || `Failed to save ${sectionKey}`);
-    }
-  }
-
-  // ─── Content CMS Sidebar Save Buttons ───
+  // List items are saved individually by their Add/Edit/Delete forms.
+  // Never echo a cached list back to the server: another tab may have added
+  // or changed records since this tab last loaded its draft.
   function initSidebarSaveButtons() {
     const tabSaveMap = {
-      'tab-profile': async () => {
-        await saveProfileHero();
-      },
-      'tab-about': async () => {
-        await saveAboutSection();
-      },
-      'tab-skills': async () => {
-        await saveSectionDraft('skills', currentDraftProfile?.skills || [], 'Skills & categories');
-      },
-      'tab-experience': async () => {
-        await saveSectionDraft('experience', currentDraftProfile?.experience || [], 'Experience & internships');
-      },
-      'tab-projects': async () => {
-        await saveSectionDraft('projects', currentDraftProfile?.projects || [], 'Projects CMS');
-      },
-      'tab-education': async () => {
-        await saveSectionDraft('education', currentDraftProfile?.education || [], 'Education milestones');
-      },
-      'tab-certs': async () => {
-        await saveSectionDraft('certifications', currentDraftProfile?.certifications || [], 'Certifications');
-      },
-      'tab-achievements': async () => {
-        await saveSectionDraft('achievements', currentDraftProfile?.achievements || [], 'Achievements & hackathons');
-      },
-      'tab-coding-profiles': async () => {
-        await saveTelemetryStats();
-        if (currentDraftProfile?.codingProfiles) {
-          await saveSectionDraft('codingProfiles', currentDraftProfile.codingProfiles, 'Coding profiles');
-        }
-      },
-      'tab-sections': async () => {
-        await saveSectionsVisibility();
-      },
-      'tab-contact': async () => {
-        await saveContactFooter();
-      },
-      'tab-seo': async () => {
-        await saveSeoSettings();
-      }
+      'tab-profile': saveProfileHero,
+      'tab-about': saveAboutSection,
+      'tab-coding-profiles': saveTelemetryStats,
+      'tab-sections': saveSectionsVisibility,
+      'tab-contact': saveContactFooter,
+      'tab-seo': saveSeoSettings
     };
 
     document.querySelectorAll('.sidebar-save-btn').forEach(btn => {
       btn.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
-
-        const tabKey = btn.getAttribute('data-save-tab');
-        if (!tabKey) return;
+        const save = tabSaveMap[btn.getAttribute('data-save-tab')];
+        if (!save || btn.classList.contains('is-saving')) return;
 
         const originalHtml = btn.innerHTML;
         btn.classList.add('is-saving');
         btn.innerHTML = '⏳ Saving...';
-
         try {
-          if (tabSaveMap[tabKey]) {
-            await tabSaveMap[tabKey]();
-          } else {
-            showToast(`✓ Changes for ${tabKey.replace('tab-', '')} saved!`, 'success');
-          }
-
-          btn.classList.remove('is-saving');
-          btn.classList.add('is-saved');
-          btn.innerHTML = '✓ Saved';
-
+          const saved = await save();
+          btn.innerHTML = saved ? '✓ Draft saved' : originalHtml;
+          if (saved) btn.classList.add('is-saved');
+        } catch (err) {
+          btn.innerHTML = '❌ Not saved';
+          showToast(err.message || 'Changes were not saved. Please retry.', 'error');
+        } finally {
           setTimeout(() => {
-            btn.classList.remove('is-saved');
+            btn.classList.remove('is-saving', 'is-saved');
             btn.innerHTML = originalHtml;
           }, 2200);
-        } catch (err) {
-          console.error('Sidebar save error:', err);
-          btn.classList.remove('is-saving');
-          btn.innerHTML = '❌ Error';
-          showToast(`Error saving ${tabKey.replace('tab-', '')}: ${err.message || 'Failed'}`, 'error');
-          setTimeout(() => {
-            btn.innerHTML = originalHtml;
-          }, 2500);
         }
       });
     });
