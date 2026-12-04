@@ -5,6 +5,7 @@
 const profileService = require('../services/profileService');
 const responseHelper = require('../../../shared/utils/responseHelper');
 const logger = require('../../../shared/utils/logger');
+const db = require('../../../infrastructure/database/db');
 
 const profileController = {
   // Public endpoint
@@ -13,6 +14,8 @@ const profileController = {
       res.set('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
       res.set('Pragma', 'no-cache');
       res.set('Expires', '0');
+      const source = db.cloud?.context.getStore() ? 'supabase' : db.cloudRequired ? 'bundled' : 'local';
+      res.set('X-Portfolio-Source', source);
       const data = profileService.getPublished();
       return responseHelper.success(res, data, 'Published profile fetched');
     } catch (err) {

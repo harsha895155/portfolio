@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const { createClient } = require('@supabase/supabase-js');
+const { CloudStore, storageError } = require('./cloudStore');
 const config = require('../../../config');
 const logger = require('../../shared/utils/logger');
 
@@ -23,17 +24,19 @@ class Database {
       this.dataDir = config.paths.data;
       this.historyDir = config.paths.historyDir;
     }
-    this.data = null;
+    this._localData = null;
     this.supabase = null;
+    this.cloud = null;
+    this.cloudRequired = isServerless || Boolean(process.env.RENDER) || process.env.PORTFOLIO_REQUIRE_CLOUD === '1';
     this._cloudSynced = false;
-    this._cloudSyncPromise = null;
     this.supabaseError = null;
 
     if (config.supabase && config.supabase.url && config.supabase.key) {
       try {
         this.supabase = createClient(config.supabase.url.trim(), config.supabase.key.trim(), {
-          auth: { persistSession: false }
+          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
         });
+        this.cloud = new CloudStore(this.supabase);
       } catch (err) {
         this.supabaseError = err.message;
         logger.warn('Could not initialize Supabase client:', err.message);
@@ -65,20 +68,7 @@ class Database {
         try { fs.writeFileSync(this.dbPath, JSON.stringify(this.data, null, 2), 'utf-8'); } catch (e) {}
       }
 
-      // Ensure all collections exist
-      const requiredCollections = [
-        'admin', 'published', 'draft', 'pendingChanges', 'documents',
-        'history', 'settings', 'aiConversations', 'aiChangeSets', 'aiAudits', 'contentVersions',
-        'verifiedRecords', 'verificationAuditLogs', 'snapshots', 'deletedSnapshots'
-      ];
-      let updated = false;
-      for (const col of requiredCollections) {
-        if (!this.data[col]) {
-          const isArray = ['pendingChanges', 'documents', 'history', 'aiConversations', 'aiChangeSets', 'aiAudits', 'contentVersions', 'verifiedRecords', 'verificationAuditLogs', 'snapshots', 'deletedSnapshots'].includes(col);
-          this.data[col] = isArray ? [] : {};
-          updated = true;
-        }
-      }
+      const updated = this.normalizeCollections(this._localData);
 
       // Seed snapshots directory if in serverless environment
       if (this.historyDir !== config.paths.historyDir && fs.existsSync(config.paths.historyDir)) {
@@ -104,13 +94,6 @@ class Database {
         } catch (_) {}
       }
 
-      // Initiate cloud sync safely
-      if (this.supabase) {
-        this.ensureCloudSynced().catch(e => {
-          logger.warn('Initial background cloud sync warning:', e.message);
-        });
-      }
-
       logger.info('Database initialized successfully');
     } catch (err) {
       logger.error('Failed to initialize database, building default schema', err);
@@ -121,126 +104,72 @@ class Database {
     }
   }
 
-  async ensureCloudSynced() {
-    if (this._cloudSynced || !this.supabase) return;
-    if (this._cloudSyncPromise) {
-      return this._cloudSyncPromise;
-    }
-    this._cloudSyncPromise = (async () => {
-      try {
-        await this.syncFromSupabase();
-        this._cloudSynced = true;
-      } finally {
-        this._cloudSyncPromise = null;
-      }
-    })();
-    return this._cloudSyncPromise;
+  get data() {
+    const scope = this.cloud && this.cloud.context.getStore();
+    return scope ? scope.data : this._localData;
   }
 
-  async syncFromSupabase() {
-    if (!this.supabase) return;
-    try {
-      const { data, error } = await this.supabase
-        .from('portfolio_store')
-        .select('data, updated_at')
-        .eq('id', 'portfolio_main_db')
-        .maybeSingle();
-
-      if (error) {
-        logger.warn('Could not fetch from Supabase: ' + error.message);
-        return;
-      }
-
-      if (data && data.data && typeof data.data === 'object' && Object.keys(data.data).length > 0) {
-        this.data = data.data;
-        if (!Array.isArray(this.data.deletedSnapshots)) {
-          this.data.deletedSnapshots = [];
-        }
-        if (!Array.isArray(this.data.snapshots)) {
-          this.data.snapshots = [];
-        }
-        try {
-          fs.writeFileSync(this.dbPath, JSON.stringify(this.data, null, 2), 'utf-8');
-        } catch (_) {}
-
-        // Automatically synchronize static portfolio files to match loaded published state
-        if (this.data.published && Object.keys(this.data.published).length > 0) {
-          try {
-            const syncProfileService = require('../../domains/profile/services/syncProfileService');
-            syncProfileService.syncToFiles(this.data.published);
-          } catch (syncErr) {
-            logger.warn('Could not sync loaded profile to static files:', syncErr.message);
-          }
-        }
-
-        logger.info('Loaded persistent portfolio state from Supabase Cloud Database');
-      } else {
-        // Only seed Supabase if the cloud store is completely empty
-        await this.pushToSupabase();
-        logger.info('Initialized Supabase Cloud Database with current portfolio state');
-      }
-    } catch (err) {
-      logger.warn('Supabase sync error: ' + err.message);
-    }
+  set data(value) {
+    const scope = this.cloud && this.cloud.context.getStore();
+    if (scope) scope.data = value;
+    else this._localData = value;
   }
 
-  async pushToSupabase() {
-    if (!this.supabase) return;
-    try {
-      const payload = {
-        id: 'portfolio_main_db',
-        data: this.data,
-        updated_at: new Date().toISOString()
-      };
-      const { error } = await this.supabase
-        .from('portfolio_store')
-        .upsert(payload);
-
-      if (error) {
-        logger.warn('Failed to push state to Supabase: ' + error.message);
-      } else {
-        logger.info('Portfolio state saved to Supabase Cloud Database');
+  normalizeCollections(data) {
+    const maps = ['admin', 'published', 'draft', 'settings'];
+    const lists = ['pendingChanges', 'documents', 'history', 'aiConversations', 'aiChangeSets',
+      'aiAudits', 'contentVersions', 'verifiedRecords', 'verificationAuditLogs', 'snapshots', 'deletedSnapshots'];
+    let changed = false;
+    for (const key of maps) {
+      if (!data[key] || typeof data[key] !== 'object' || Array.isArray(data[key])) {
+        data[key] = {};
+        changed = true;
       }
+    }
+    for (const key of lists) {
+      if (!Array.isArray(data[key])) {
+        data[key] = [];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  async readCloud() {
+    if (!this.cloud) return null;
+    try {
+      const row = await this.cloud.read();
+      this._cloudSynced = Boolean(row);
+      if (row) this.normalizeCollections(row.data);
+      return row;
     } catch (err) {
-      logger.warn('Supabase push error: ' + err.message);
+      this._cloudSynced = false;
+      throw err;
     }
   }
 
   save() {
-    try {
-      const payload = JSON.stringify(this.data, null, 2);
-      fs.writeFileSync(this.dbPath, payload, 'utf-8');
-    } catch (err) {
-      if (err.code === 'EROFS') {
-        logger.warn('Serverless read-only filesystem detected, maintaining state in-memory');
-      } else {
-        logger.error('Failed to write database file', err);
-        if (!process.env.VERCEL) throw err;
-      }
+    const scope = this.cloud && this.cloud.context.getStore();
+    if (scope) {
+      scope.dirty = true;
+      return;
     }
-
-    // Push to Supabase Cloud Database asynchronously
-    if (this.supabase) {
-      this.pushToSupabase().catch(() => {});
+    if (this.cloud || this.cloudRequired) {
+      throw storageError('Cloud storage is required to save portfolio changes.');
     }
+    const temporary = this.dbPath + '.writing';
+    fs.writeFileSync(temporary, JSON.stringify(this._localData, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(temporary, this.dbPath);
   }
 
   async saveAsync() {
-    try {
-      const payload = JSON.stringify(this.data, null, 2);
-      fs.writeFileSync(this.dbPath, payload, 'utf-8');
-    } catch (err) {
-      if (err.code === 'EROFS') {
-        logger.warn('Serverless read-only filesystem detected, maintaining state in-memory');
-      } else {
-        logger.error('Failed to write database file', err);
-        if (!process.env.VERCEL) throw err;
-      }
-    }
+    this.save();
+  }
 
-    if (this.supabase) {
-      await this.pushToSupabase();
-    }
+  // Existing services call this after staging their changes. On hosted
+  // requests the response middleware commits all staged changes together.
+  async pushToSupabase() {
+    if (this.cloud) this.save();
   }
 
   // Generic Getters & Setters
@@ -369,12 +298,7 @@ class Database {
     );
     if (idx !== -1) {
       const removed = this.data.documents.splice(idx, 1)[0];
-      try {
-        fs.writeFileSync(this.dbPath, JSON.stringify(this.data, null, 2), 'utf-8');
-      } catch (_) {}
-      if (this.supabase) {
-        await this.pushToSupabase();
-      }
+      await this.saveAsync();
       return removed;
     }
     return null;
@@ -393,12 +317,7 @@ class Database {
       return true;
     });
 
-    try {
-      fs.writeFileSync(this.dbPath, JSON.stringify(this.data, null, 2), 'utf-8');
-    } catch (_) {}
-    if (this.supabase) {
-      await this.pushToSupabase();
-    }
+    await this.saveAsync();
     return removedDocs;
   }
 
@@ -457,7 +376,7 @@ class Database {
 
       // Write to disk in historyDir if possible
       try {
-        fs.writeFileSync(snapshotPath, JSON.stringify(snapshotData, null, 2), 'utf-8');
+        if (!this.cloud) fs.writeFileSync(snapshotPath, JSON.stringify(snapshotData, null, 2), 'utf-8');
       } catch (writeErr) {
         logger.warn('Could not write backup snapshot to disk (' + writeErr.message + '), saving in database memory');
       }

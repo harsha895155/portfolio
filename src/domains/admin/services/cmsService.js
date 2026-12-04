@@ -1123,7 +1123,7 @@ class CmsService {
     if (payload.settings) db.set('settings', payload.settings);
 
     // 3. Sync to files
-    syncProfileService.syncToFiles(db.get('published') || db.get('draft'));
+    if (!db.cloud) syncProfileService.syncToFiles(db.get('published') || {});
 
     await this.saveDraftAndLog('backup_restore', priorSnapshot, 'Full Restore', 'Restored entire portfolio from backup JSON', approvedBy);
     return {

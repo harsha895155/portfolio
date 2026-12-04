@@ -200,36 +200,26 @@ const adminController = {
     }
   },
 
-  getCloudStatus: (req, res) => {
-    try {
-      const db = require('../../../infrastructure/database/db');
-      const config = require('../../../../config');
-      const isConnected = Boolean(db.supabase);
-      const isSynced = Boolean(db._cloudSynced);
-      const hasUrl = Boolean(config.supabase && config.supabase.url);
-      const hasKey = Boolean(config.supabase && config.supabase.key);
-      let statusMessage = 'Cloud persistence active';
-      if (!hasUrl && !hasKey) {
-        statusMessage = 'SUPABASE_URL and SUPABASE_KEY are missing in Render Environment Variables';
-      } else if (!hasUrl) {
-        statusMessage = 'SUPABASE_URL is missing in Render Environment Variables';
-      } else if (!hasKey) {
-        statusMessage = 'SUPABASE_KEY is missing in Render Environment Variables';
-      } else if (db.supabaseError) {
-        statusMessage = 'Supabase client error: ' + db.supabaseError;
+  getCloudStatus: async (req, res) => {
+    const db = require('../../../infrastructure/database/db');
+    const config = require('../../../../config');
+    const hasUrl = Boolean(config.supabase.url);
+    const hasKey = Boolean(config.supabase.key);
+    let connected = false;
+    let message = 'Cloud storage is not configured. Set the Supabase URL and server key in the hosting environment.';
+    if (db.cloud) {
+      try {
+        connected = Boolean(await db.readCloud());
+        message = connected ? 'Cloud portfolio record is reachable.' : 'Cloud storage is reachable but the portfolio record is not initialized.';
+      } catch (_) {
+        message = 'Cloud storage could not be reached. Check the project, server key, and portfolio_store table.';
       }
-
-      return responseHelper.success(res, {
-        supabaseConnected: isConnected,
-        cloudSynced: isSynced,
-        hasUrl,
-        hasKey,
-        provider: isConnected ? 'Supabase Cloud Database (Persistent)' : 'Local File Storage (Ephemeral)',
-        message: statusMessage
-      }, 'Cloud status retrieved');
-    } catch (err) {
-      return responseHelper.error(res, err.message);
     }
+    return responseHelper.success(res, {
+      supabaseConnected: connected, cloudSynced: connected, hasUrl, hasKey,
+      provider: connected ? 'Supabase Cloud Database' : 'Cloud storage not ready',
+      message
+    }, 'Cloud status retrieved');
   }
 };
 

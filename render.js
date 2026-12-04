@@ -1025,8 +1025,11 @@
   // Live profile fetch to ensure admin updates display immediately on portfolio
   function loadAndInit() {
     init();
-    if (typeof fetch === 'function') {
-      fetch('/api/profile?t=' + Date.now())
+    if (typeof fetch === 'function' && !window.__PREVIEW_MODE__) {
+      // GitHub Pages hosts only static files; canonical Vercel serves the API.
+      var previewingMirror = window.location.hostname === 'harsha895155.github.io';
+      var apiOrigin = previewingMirror ? 'https://harsha10003-portfolio.vercel.app' : '';
+      fetch(apiOrigin + '/api/profile', { cache: 'no-store', credentials: 'omit' })
         .then(function (res) { return res.ok ? res.json() : null; })
         .then(function (json) {
           if (json && json.success && json.data) {

@@ -51,13 +51,13 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-// Ensure database state is synchronized with Supabase on serverless cold starts
-app.use(async (req, res, next) => {
-  try {
-    await db.ensureCloudSynced();
-  } catch (_) {}
-  next();
-});
+// Read the current database row per request and confirm hosted writes before
+// returning a success response. A warm Vercel instance is not a data store.
+app.use(require('../infrastructure/database/cloudMiddleware')(db, logger));
+
+function profileScriptJson(data) {
+  return JSON.stringify(data).replace(/</g, '\\u003c');
+}
 
 // ─── AUTHENTICATION ROUTES ───────────────────────────────────────────────────
 app.post('/api/auth/login', authController.login);
@@ -237,13 +237,14 @@ app.get('/admin/ai-agent', (req, res) => {
 
 // ─── LIVE DRAFT PREVIEW ──────────────────────────────────────────────────────
 app.get('/preview', requireAuth, (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   const indexPath = config.paths.indexHtml;
   let html = fs.readFileSync(indexPath, 'utf-8');
   const draft = db.get('draft') || {};
   const injection = `
     <script>
       window.__PREVIEW_MODE__ = true;
-      window.PROFILE = ${JSON.stringify(draft)};
+      window.PROFILE = ${profileScriptJson(draft)};
     </script>
     <div id="draft-preview-banner" style="position: fixed; bottom: 20px; right: 20px; z-index: 999999; background: linear-gradient(135deg, #d4a843, #f5d47a); color: #06060e; padding: 10px 20px; border-radius: 30px; font-weight: 700; font-family: 'DM Sans', sans-serif; box-shadow: 0 8px 30px rgba(0,0,0,0.6); display: flex; align-items: center; gap: 14px; border: 1px solid rgba(255,255,255,0.4);">
       <span style="display: flex; align-items: center; gap: 6px;"><span>👁️</span> <strong>DRAFT PREVIEW MODE</strong></span>
@@ -306,7 +307,7 @@ app.get('/profile.js', (req, res) => {
   res.set('Pragma', 'no-cache');
   res.set('Expires', '0');
   res.set('Content-Type', 'application/javascript; charset=utf-8');
-  const published = db.get('published') || db.get('draft') || {};
+  const published = db.get('published') || {};
   res.send(`/**
  * PORTFOLIO PROFILE -- SINGLE SOURCE OF TRUTH (LIVE DYNAMIC ENGINE)
  * Automatically synchronized with live database state.
@@ -328,17 +329,30 @@ app.get(['/', '/index.html'], (req, res) => {
   res.set('Expires', '0');
   const indexPath = config.paths.indexHtml;
   let html = fs.readFileSync(indexPath, 'utf-8');
-  const published = db.get('published') || db.get('draft') || {};
+  const published = db.get('published') || {};
   const t = Date.now();
   html = html.replace('src="profile.js?v=3.0"', `src="profile.js?t=${t}"`);
   html = html.replace('src="render.js?v=3.0"', `src="render.js?t=${t}"`);
   const injection = `
     <script>
-      window.PROFILE = ${JSON.stringify(published)};
+      window.PROFILE = ${profileScriptJson(published)};
     </script>
   `;
   html = html.replace('</head>', `${injection}</head>`);
   res.send(html);
+});
+
+// Keep the repository's database, credentials, source and private documents
+// out of the generic root static directory.
+app.use((req, res, next) => {
+  let pathname;
+  try { pathname = decodeURIComponent(req.path); }
+  catch (_) { return responseHelper.notFound(res); }
+  const normalized = path.posix.normalize(pathname.replace(/\\/g, '/'));
+  if (/^\/(?:data|config|src|scripts|tests|storage\/private_documents)(?:\/|$)/i.test(normalized)) {
+    return responseHelper.notFound(res);
+  }
+  next();
 });
 
 // ─── SERVE PUBLIC PORTFOLIO STATIC FILES ─────────────────────────────────────

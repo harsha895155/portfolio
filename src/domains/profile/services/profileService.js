@@ -51,7 +51,7 @@ class ProfileService {
     db.set('settings', settings);
 
     // 4. Synchronize profile.js and index.html
-    syncProfileService.syncToFiles(cloned);
+    if (!db.cloud) syncProfileService.syncToFiles(cloned);
 
     // 5. Record audit trail
     db.addHistory({
@@ -66,17 +66,6 @@ class ProfileService {
     if (db.supabase) {
       await db.pushToSupabase();
     }
-
-    // 6. Background Git Sync if running with local git repo (updates GitHub Pages automatically)
-    try {
-      const { exec } = require('child_process');
-      const gitCmd = 'git add profile.js data/db.json index.html && git commit -m "chore(publish): sync published portfolio" && git push origin main';
-      exec(gitCmd, { cwd: config.paths.root }, (err, stdout, stderr) => {
-        if (!err) {
-          logger.info('[Git Auto-Sync] Successfully pushed published profile to GitHub');
-        }
-      });
-    } catch (e) {}
 
     logger.info(`Published draft profile live (Backup snapshot: ${snapshotName})`);
     return {
@@ -104,7 +93,7 @@ class ProfileService {
     db.set('draft', JSON.parse(JSON.stringify(restoredProfile)));
 
     try {
-      syncProfileService.syncToFiles(restoredProfile);
+      if (!db.cloud) syncProfileService.syncToFiles(restoredProfile);
     } catch (err) {
       logger.warn('Sync profile to files warning:', err.message);
     }

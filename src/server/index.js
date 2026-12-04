@@ -5,18 +5,8 @@
 const app = require('./app');
 const config = require('../../config');
 const logger = require('../shared/utils/logger');
-const db = require('../infrastructure/database/db');
 
 async function bootstrap() {
-  try {
-    if (db.supabase) {
-      logger.info('Connecting and synchronizing with Supabase Cloud Database before accepting requests...');
-      await db.ensureCloudSynced();
-    }
-  } catch (err) {
-    logger.warn('Initial cloud synchronization warning:', err.message);
-  }
-
   const server = app.listen(config.port, () => {
     logger.info(`Portfolio Application & Management Portal running on port ${config.port}`);
     logger.info(`Public Portfolio: http://localhost:${config.port}/`);
