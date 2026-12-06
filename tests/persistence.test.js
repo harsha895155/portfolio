@@ -38,6 +38,8 @@ test('admin saves are durable, publishing is explicit, and cloud errors cannot r
   const profile = {name:'Fixture Profile', headline:'Before'};
   let row = { id: 'portfolio_main_db', data:{admin:{username:'fixture-admin'}, published:{ ...profile }, draft:{ ...profile }},
     updated_at:'2026-01-01T00:00:00.000Z' };
+  let bucket = null, rejectObjects = false;
+  const objects = new Map();
   let fail = false, failReads = false, pendingPatches = 0, barrier, released;
   function reply(res, data, status = 200) {
     res.writeHead(status, {'Content-Type':'application/json'});
@@ -45,6 +47,29 @@ test('admin saves are durable, publishing is explicit, and cloud errors cannot r
   }
   const mock = http.createServer(async (req,res) => {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/storage/v1/bucket/portfolio-private-documents') {
+      return bucket ? reply(res, bucket) : reply(res, { message: 'Bucket not found' }, 404);
+    }
+    if (url.pathname === '/storage/v1/bucket' && req.method === 'POST') {
+      let body = '';
+      for await (const b of req) body += b;
+      bucket = JSON.parse(body);
+      assert.equal(bucket.public, false);
+      return reply(res, { name: bucket.name });
+    }
+    if (url.pathname.startsWith('/storage/v1/object/')) {
+      const key = url.pathname.split('/').pop();
+      if (req.method === 'POST') {
+        if (rejectObjects) return reply(res, { message: 'fixture object write failed' }, 503);
+        const parts = [];
+        for await (const part of req) parts.push(part);
+        objects.set(key, Buffer.concat(parts));
+        return reply(res, { Key: key, Id: 'fixture-object' });
+      }
+      if (!objects.has(key)) return reply(res, { message: 'missing object' }, 404);
+      res.writeHead(200, { 'Content-Type': 'image/png' });
+      return res.end(objects.get(key));
+    }
     assert.equal(url.pathname, '/rest/v1/portfolio_store');
     if (req.method === 'GET') {
       if (failReads) return reply(res,{message:'fixture read refused'},500);
@@ -86,6 +111,53 @@ test('admin saves are durable, publishing is explicit, and cloud errors cannot r
   assert.equal(publicAfter.data.headline,'Durable edit');
   assert.match(await (await fetch(second.base+'/profile.js')).text(), /Durable edit/);
   assert.equal((await fetch(second.base+'/data/db.json')).status,404);
+
+  const codingUrl = '/api/cms/coding-profiles';
+  const coding = { platform:'LeetCode', username:'fixture-learner', url:'https://leetcode.com/u/fixture-learner/', problemsSolved:50 };
+  response = await fetch(second.base+codingUrl,{method:'POST',headers,body:JSON.stringify(coding)});
+  const created = await response.json();
+  assert.equal(response.status,201,JSON.stringify(created));
+  const codingId = created.data.id;
+  assert.equal(row.data.draft.codingProfiles[0].problemsSolved,50);
+  assert.equal(row.data.published.codingProfiles,undefined);
+  response = await fetch(first.base+codingUrl+'/'+codingId,{method:'PUT',headers,body:JSON.stringify({problemsSolved:51})});
+  assert.equal(response.status,200,await response.text());
+  assert.equal(row.data.draft.codingProfiles[0].problemsSolved,51);
+  response = await fetch(first.base+codingUrl+'/'+codingId,{method:'DELETE',headers});
+  assert.equal(response.status,200,await response.text());
+  assert.equal(row.data.draft.codingProfiles.length,0);
+  response = await fetch(first.base+'/api/cms/telemetry-stats',{method:'PUT',headers,body:JSON.stringify({problemsSolved:'51'})});
+  assert.equal(response.status,200,await response.text());
+
+  const fixture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=', 'base64');
+  const upload = () => {
+    const body = new FormData();
+    body.append('file', new Blob([fixture], {type:'image/png'}), 'certificate.png');
+    body.append('category', 'Achievement');
+    return fetch(second.base+'/api/documents/upload',{method:'POST',headers:{Authorization:headers.Authorization},body});
+  };
+  rejectObjects = true;
+  response = await upload();
+  assert.equal(response.status,503,await response.text());
+  assert.equal(row.data.documents.length,0);
+  rejectObjects = false;
+  response = await upload();
+  const uploaded = await response.json();
+  assert.equal(response.status,201,JSON.stringify(uploaded));
+  assert.equal(row.data.documents.length,1);
+  const proof = '/api/documents/'+uploaded.data.document.id+'/view';
+  assert.equal((await fetch(first.base+proof)).status,404);
+  response = await fetch(first.base+proof,{headers});
+  assert.equal(response.status,200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()),fixture);
+  response = await fetch(second.base+'/api/cms/achievements',{method:'POST',headers,body:JSON.stringify({title:'Test proof',certFile:proof})});
+  assert.ok(response.ok,await response.text());
+  assert.equal((await fetch(first.base+proof)).status,404);
+  response = await fetch(second.base+'/api/profile/publish',{method:'POST',headers});
+  assert.equal(response.status,200,await response.text());
+  response = await fetch(first.base+proof);
+  assert.equal(response.status,200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()),fixture);
 
   fail=true;
   response=await patch(second.base,'Must not be accepted');

@@ -3,6 +3,7 @@
  */
 
 const multer = require('multer');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const path = require('path');
 const config = require('../../../config');
 
@@ -26,4 +27,14 @@ const upload = multer({
   fileFilter
 });
 
-module.exports = upload;
+// Multipart stream callbacks can run in the HTTP request's original async
+// context, outside the cloud transaction created by the database middleware.
+function preserveContext(parse) {
+  return (req, res, next) => parse(req, res, AsyncLocalStorage.bind(next));
+}
+
+module.exports = {
+  single: (name) => preserveContext(upload.single(name)),
+  array: (name, maxCount) => preserveContext(upload.array(name, maxCount)),
+  fields: (fields) => preserveContext(upload.fields(fields))
+};

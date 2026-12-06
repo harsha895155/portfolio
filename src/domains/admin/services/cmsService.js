@@ -1200,7 +1200,6 @@ class CmsService {
 
     draft.codingProfiles.push(newProfile);
     db.data.draft = draft;
-    this._syncCodingProfilesLive(draft.codingProfiles);
 
     await this.saveDraftAndLog('codingProfiles', null, newProfile.platform, `Added coding profile: ${newProfile.platform}`, approvedBy);
     return newProfile;
@@ -1234,7 +1233,6 @@ class CmsService {
 
     draft.codingProfiles[idx] = updated;
     db.data.draft = draft;
-    this._syncCodingProfilesLive(draft.codingProfiles);
 
     await this.saveDraftAndLog('codingProfiles', current.platform, updated.platform, `Updated coding profile: ${updated.platform}`, approvedBy);
     return updated;
@@ -1252,7 +1250,6 @@ class CmsService {
 
     const removed = draft.codingProfiles.splice(idx, 1)[0];
     db.data.draft = draft;
-    this._syncCodingProfilesLive(draft.codingProfiles);
 
     await this.saveDraftAndLog('codingProfiles', removed.platform, null, `Deleted coding profile: ${removed.platform}`, approvedBy);
     return { id, deleted: true };
@@ -1269,7 +1266,6 @@ class CmsService {
       openSourceRepos: data.openSourceRepos || draft.telemetry.openSourceRepos || '24+'
     };
     db.data.draft = draft;
-    this._syncTelemetryLive(draft.telemetry);
 
     await this.saveDraftAndLog('telemetry', null, draft.telemetry, 'Updated telemetry stats', approvedBy);
     return draft.telemetry;

@@ -8,3 +8,16 @@ The production site is https://harsha10003-portfolio.vercel.app/. Use its /admin
 - Redeploy after any environment change. In the admin dashboard, check **System → Cloud Status**. An unavailable or unconfigured store now returns an error instead of reporting a temporary save as successful.
 
 Local development with no Supabase variables can still use the JSON store. The GitHub Pages site is a static mirror; it requests the live canonical profile when available and cannot save changes. This database stores portfolio content and media references, not the contents of binaries uploaded to the old temporary filesystem.
+
+## Uploaded achievement proof
+
+- The upload route extracts text in temporary storage, then saves the bytes in
+  the private Supabase Storage bucket `portfolio-private-documents`. The server
+  verifies that the bucket is private; on first use it attempts to create it
+  with the existing server role if it is missing.
+- If the production role cannot provision buckets, create that bucket as
+  **private** in the project's Storage dashboard. Do not grant anonymous
+  Storage access. Draft links need an admin session; the public website serves
+  proof only when a published entry explicitly links to that document.
+- Uploads made before this version may have metadata without durable file
+  contents. If an old link no longer opens, upload the original again.

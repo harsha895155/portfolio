@@ -4,6 +4,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const db = require('../../../infrastructure/database/db');
+const cloudDocuments = require('../../../infrastructure/storage/cloudDocuments');
+const authService = require('../../authentication/services/authService');
 const config = require('../../../../config');
 const documentService = require('../services/documentService');
 const fileStorage = require('../../../infrastructure/storage/fileStorage');
@@ -108,6 +111,42 @@ function resolveFile(id) {
   return null;
 }
 
+function canViewCloudDocument(req, doc) {
+  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null;
+  const token = bearer || req.cookies?.admin_token || req.query.token;
+  if (typeof token === 'string' && authService.verifyToken(token)) return true;
+
+  // Uploading or saving a draft does not publish the file. Only public
+  // portfolio entries with an explicit published proof link can expose it.
+  const published = db.get('published') || {};
+  const links = ['achievements', 'projects', 'certifications'].flatMap(section =>
+    Array.isArray(published[section]) ? published[section] : []
+  );
+  const proofUrl = '/api/documents/' + encodeURIComponent(doc.id) + '/view';
+  return links.some(item => item?.certFile === proofUrl);
+}
+
+async function serveDocument(req, res, disposition) {
+  try {
+    const doc = documentService.getDocument(req.params.id);
+    if (doc?.storageKey) {
+      if (!canViewCloudDocument(req, doc)) return responseHelper.notFound(res, 'Proof document is not published');
+      const bytes = await cloudDocuments.download(doc.storageKey);
+      res.setHeader('Content-Type', getMimeTypeFromExt(doc.ext));
+      res.setHeader('Content-Disposition', disposition + '; filename="' + encodeURIComponent(doc.originalName) + '"');
+      return res.send(bytes);
+    }
+    const resolved = resolveFile(req.params.id);
+    if (!resolved) return responseHelper.notFound(res, 'Document file not found on disk');
+    res.setHeader('Content-Disposition', disposition + '; filename="' + encodeURIComponent(resolved.originalName) + '"');
+    res.setHeader('Content-Type', resolved.mimeType);
+    return res.sendFile(resolved.filePath);
+  } catch (err) {
+    logger.error('Could not serve document', err);
+    return responseHelper.error(res, 'Could not retrieve the proof document. Please retry.', 503);
+  }
+}
+
 const documentController = {
   upload: async (req, res) => {
     try {
@@ -121,7 +160,7 @@ const documentController = {
       return responseHelper.success(res, result, 'Document uploaded and analyzed successfully', 201);
     } catch (err) {
       logger.error('Document upload failure', err);
-      return responseHelper.error(res, err.message || 'File upload error');
+      return responseHelper.error(res, err.message || 'File upload error', err.status || 500);
     }
   },
 
@@ -143,27 +182,9 @@ const documentController = {
     return responseHelper.success(res, doc, 'Document found');
   },
 
-  view: (req, res) => {
-    const resolved = resolveFile(req.params.id);
-    if (!resolved) {
-      return responseHelper.notFound(res, 'Document file not found on disk');
-    }
+  view: (req, res) => serveDocument(req, res, 'inline'),
 
-    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(resolved.originalName)}"`);
-    res.setHeader('Content-Type', resolved.mimeType);
-    return res.sendFile(resolved.filePath);
-  },
-
-  download: (req, res) => {
-    const resolved = resolveFile(req.params.id);
-    if (!resolved) {
-      return responseHelper.notFound(res, 'Document file not found on disk');
-    }
-
-    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(resolved.originalName)}"`);
-    res.setHeader('Content-Type', resolved.mimeType);
-    return res.sendFile(resolved.filePath);
-  },
+  download: (req, res) => serveDocument(req, res, 'attachment'),
 
   delete: async (req, res) => {
     try {

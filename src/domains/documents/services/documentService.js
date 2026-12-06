@@ -2,6 +2,9 @@
  * Document Management Service
  */
 
+const fs = require('node:fs');
+const cloudDocuments = require('../../../infrastructure/storage/cloudDocuments');
+const { storageError } = require('../../../infrastructure/database/cloudStore');
 const fileStorage = require('../../../infrastructure/storage/fileStorage');
 const documentExtractor = require('../processors/documentExtractor');
 const diffEngine = require('../processors/diffEngine');
@@ -13,8 +16,19 @@ class DocumentService {
     // 1. Save file securely to private storage
     const stored = fileStorage.saveUploadedFile(file);
 
-    // 2. Extract information
-    const extractionResult = await documentExtractor.extract(stored.absolutePath, stored.ext);
+    // Use disk only as extraction scratch space on hosted deployments.
+    let extractionResult;
+    let storageKey;
+    try {
+      extractionResult = await documentExtractor.extract(stored.absolutePath, stored.ext);
+      if (db.cloudRequired || db.cloud) {
+        if (!db.cloud?.context.getStore()) throw storageError('Could not start the cloud document upload. Please retry.');
+        await cloudDocuments.upload(stored.diskFilename, file.buffer || fs.readFileSync(stored.absolutePath), stored.mimeType);
+        storageKey = stored.diskFilename;
+      }
+    } finally {
+      if (db.cloudRequired || db.cloud) fileStorage.deleteFile(stored.diskFilename);
+    }
 
     // Override doc type if manually provided
     if (manualCategory && manualCategory !== 'Auto-Detect') {
@@ -25,6 +39,7 @@ class DocumentService {
     const docRecord = {
       id: stored.id,
       diskFilename: stored.diskFilename,
+      ...(storageKey ? { storageKey } : {}),
       originalName: stored.originalName,
       ext: stored.ext,
       mimeType: stored.mimeType,
