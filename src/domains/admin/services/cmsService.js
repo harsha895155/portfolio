@@ -593,6 +593,7 @@ class CmsService {
       name: data.name.trim(),
       issuer: data.issuer.trim(),
       date: (data.date || '').trim(),
+      description: (data.description || '').trim(),
       icon: data.icon || '🏅',
       credentialUrl: (data.credentialUrl || '').trim(),
       credentialId: (data.credentialId || '').trim(),
@@ -620,6 +621,7 @@ class CmsService {
       name: data.name !== undefined ? data.name.trim() : draft.certifications[index].name,
       issuer: data.issuer !== undefined ? data.issuer.trim() : draft.certifications[index].issuer,
       date: data.date !== undefined ? data.date.trim() : draft.certifications[index].date,
+      description: data.description !== undefined ? data.description.trim() : draft.certifications[index].description,
       icon: data.icon !== undefined ? data.icon : draft.certifications[index].icon,
       credentialUrl: data.credentialUrl !== undefined ? data.credentialUrl.trim() : draft.certifications[index].credentialUrl,
       credentialId: data.credentialId !== undefined ? data.credentialId.trim() : draft.certifications[index].credentialId,
@@ -677,6 +679,7 @@ class CmsService {
     const achv = {
       id,
       title: data.title.trim(),
+      date: (data.date || '').trim(),
       description: (data.description || '').trim(),
       icon: data.icon || '🏆',
       certFile: (data.certFile || '').trim(),
@@ -701,6 +704,7 @@ class CmsService {
     draft.achievements[index] = {
       ...draft.achievements[index],
       title: data.title !== undefined ? data.title.trim() : draft.achievements[index].title,
+      date: data.date !== undefined ? data.date.trim() : draft.achievements[index].date,
       description: data.description !== undefined ? data.description.trim() : draft.achievements[index].description,
       icon: data.icon !== undefined ? data.icon : draft.achievements[index].icon,
       certFile: data.certFile !== undefined ? data.certFile.trim() : draft.achievements[index].certFile,

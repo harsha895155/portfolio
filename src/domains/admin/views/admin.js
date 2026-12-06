@@ -1132,6 +1132,8 @@
       }
     }
 
+    const verifiedFile = fileInput.files[0];
+    currentCertVerificationResult = null;
     verifyBtn.disabled = true;
     verifyBtn.innerHTML = '<span>⏳</span> Analyzing & Cross-Verifying...';
     alertBox.style.display = 'none';
@@ -1727,6 +1729,107 @@
     }).join('');
   }
 
+  const proofStates = {
+    cert: { controller: null, generated: {}, selection: null },
+    achv: { controller: null, generated: {}, selection: null }
+  };
+  const proofInputId = { cert: 'cert-verify-pdf-file', achv: 'achv-upload-file' };
+
+  function resetProofAutofill(kind, { clearGenerated = false } = {}) {
+    const state = proofStates[kind];
+    state.controller?.abort();
+    if (clearGenerated) {
+      for (const [id, value] of Object.entries(state.generated)) {
+        const field = document.getElementById(id);
+        if (field?.value === value) field.value = '';
+      }
+    }
+    state.controller = null;
+    state.generated = {};
+    state.selection = null;
+    document.getElementById(kind + '-proof-status').textContent = '';
+  }
+
+  function fillProofField(kind, fieldName, value) {
+    const id = kind + '-form-' + fieldName;
+    const field = document.getElementById(id);
+    const state = proofStates[kind];
+    if (typeof value !== 'string' || !value.trim() || !field) return;
+    if (!field.value.trim() || state.generated[id] === field.value) {
+      field.value = value;
+      state.generated[id] = value;
+    }
+  }
+
+  async function readProofFile(kind, notifyIfEmpty = false) {
+    const input = document.getElementById(proofInputId[kind]);
+    const file = input?.files?.[0];
+    const state = proofStates[kind];
+    if (!file) {
+      resetProofAutofill(kind, { clearGenerated: true });
+      if (notifyIfEmpty) showToast('Choose a proof file first.', 'warning');
+      return;
+    }
+    // Do not upload the same achievement file twice when the user also taps
+    // Auto-Generate. After a failed request the button remains a retry.
+    if (state.controller || state.selection === file) return;
+    const controller = new AbortController();
+    state.controller = controller;
+    const status = document.getElementById(kind + '-proof-status');
+    const retry = kind === 'achv' ? document.getElementById('btn-achv-auto-fill') : null;
+    if (retry) retry.disabled = true;
+    status.textContent = kind === 'achv' ? 'Uploading and reading proof…' : 'Reading PDF…';
+    const body = new FormData();
+    body.append('file', file);
+    if (kind === 'achv') body.append('category', 'Achievement');
+    const route = kind === 'cert' ? '/api/documents/suggest-fields' : '/api/documents/upload';
+    const linkField = kind === 'achv' ? document.getElementById('achv-form-cert') : null;
+    const originalLink = linkField?.value;
+    try {
+      const res = await fetch(route, { method: 'POST', body, signal: controller.signal });
+      const json = await res.json().catch(() => ({}));
+      if (controller.signal.aborted || input.files?.[0] !== file) return;
+      if (!res.ok || !json.success) throw new Error(json.message || 'Could not process this file.');
+      state.selection = file;
+      const fields = kind === 'cert' ? json.data : json.data.extraction?.proofFields;
+      if (linkField && linkField.value === originalLink && json.data.document?.id) {
+        linkField.value = '/api/documents/' + encodeURIComponent(json.data.document.id) + '/view';
+        state.generated[linkField.id] = linkField.value;
+      }
+      if (kind === 'achv') fillProofField(kind, 'title', fields?.title);
+      fillProofField(kind, 'date', fields?.date);
+      fillProofField(kind, 'desc', fields?.description);
+      const missing = [fields?.date ? '' : 'a clear date', fields?.description ? '' : 'enough text for a description'].filter(Boolean);
+      status.textContent = missing.length
+        ? 'Could not find ' + missing.join(' or ') + '. Review or fill those fields manually.'
+        : 'Date and description found in the PDF. Review before saving.';
+    } catch (err) {
+      if (!controller.signal.aborted) status.textContent = err.message + ' You can enter details manually.';
+    } finally {
+      if (state.controller === controller) {
+        state.controller = null;
+        if (retry) retry.disabled = false;
+      }
+    }
+  }
+
+  document.getElementById(proofInputId.cert)?.addEventListener('change', () => {
+    currentCertVerificationResult = null;
+    const panel = document.getElementById('cert-verification-panel');
+    const alertBox = document.getElementById('cert-verify-alert');
+    if (panel) panel.style.display = 'none';
+    if (alertBox) alertBox.style.display = 'none';
+    resetProofAutofill('cert', { clearGenerated: true });
+    void readProofFile('cert');
+  });
+  document.getElementById(proofInputId.achv)?.addEventListener('change', () => {
+    resetProofAutofill('achv', { clearGenerated: true });
+    const retry = document.getElementById('btn-achv-auto-fill');
+    if (retry) retry.disabled = false;
+    void readProofFile('achv');
+  });
+  document.getElementById('btn-achv-auto-fill')?.addEventListener('click', () => void readProofFile('achv', true));
+
   // Analyze & Verify Certificate Button Click Handler
   document.getElementById('btn-cert-run-verify')?.addEventListener('click', async () => {
     const fileInput = document.getElementById('cert-verify-pdf-file');
@@ -1748,7 +1851,7 @@
     panel.style.display = 'block';
 
     const formData = new FormData();
-    formData.append('certificate', fileInput.files[0]);
+    formData.append('certificate', verifiedFile);
     formData.append('credentialUrl', publicUrlInput.value.trim());
 
     try {
@@ -1757,6 +1860,7 @@
         body: formData
       });
       const json = await res.json();
+      if (fileInput.files?.[0] !== verifiedFile) return;
 
       if (!res.ok || !json.success) {
         statusBadge.className = 'verify-badge failed';
@@ -1881,9 +1985,6 @@
       const certIssuer = resolveVal('issuingOrganization', 'organization', 'issuer', 'institute', 'provider');
       if (certIssuer) document.getElementById('cert-form-issuer').value = certIssuer;
 
-      const certDate = resolveVal('issueDate', 'date', 'issuedDate', 'completionDate');
-      if (certDate) document.getElementById('cert-form-date').value = certDate;
-
       const certId = resolveVal('credentialId', 'credential_id', 'id', 'rollNo', 'certificateId');
       if (certId) document.getElementById('cert-form-id-val').value = certId;
 
@@ -1892,14 +1993,6 @@
 
       const certUrl = data.effectiveUrl || resolveVal('verificationUrl', 'url', 'credentialUrl') || (publicUrlInput ? publicUrlInput.value.trim() : '');
       if (certUrl) document.getElementById('cert-form-url').value = certUrl;
-
-      const certDesc = resolveVal('description', 'desc', 'summary');
-      const skillsRaw = ext.skills?.value || ext.skills;
-      const skillsArr = Array.isArray(skillsRaw) ? skillsRaw : (typeof skillsRaw === 'string' && skillsRaw ? skillsRaw.split(',').map(s => s.trim()).filter(Boolean) : []);
-      const skillsLine = skillsArr.length ? `Skills: ${skillsArr.join(', ')}` : '';
-      if (certDesc || skillsLine) {
-        document.getElementById('cert-form-desc').value = certDesc ? `${certDesc}\n${skillsLine}`.trim() : skillsLine;
-      }
 
       if (data.status === 'FAILED') {
         alertBox.className = 'conflict-alert-box';
@@ -2039,6 +2132,7 @@
           <div class="item-card-title">
             <span>${a.icon || '🏆'} ${escapeHtml(a.title)}</span>
           </div>
+          ${a.date ? `<div class="item-card-sub">${escapeHtml(a.date)}</div>` : ''}
           <p class="item-card-desc">${escapeHtml(a.description || '')}</p>
           ${a.certFile ? `
             <div class="mt-2" style="display: flex; gap: 0.5rem; align-items: center;">
@@ -2055,72 +2149,16 @@
     `).join('');
   }
 
-  // Auto-generate achievement description and details from uploaded file
-  document.getElementById('btn-achv-auto-fill')?.addEventListener('click', async () => {
-    const fileInput = document.getElementById('achv-upload-file');
-    const autoBtn = document.getElementById('btn-achv-auto-fill');
-    if (!fileInput || !fileInput.files || !fileInput.files[0]) {
-      showToast('Please select a PDF or image file first', 'warning');
-      return;
-    }
-
-    const file = fileInput.files[0];
-    autoBtn.disabled = true;
-    autoBtn.innerHTML = '<span>⏳</span> Processing...';
-
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('category', 'Achievement');
-
-      const res = await fetch('/api/documents/upload', {
-        method: 'POST',
-        body: formData
-      });
-      const json = await res.json();
-
-      if (res.ok && json.success) {
-        const doc = json.data.document;
-        const ext = json.data.extraction || {};
-        const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-
-        // Auto-populate title if empty
-        const titleEl = document.getElementById('achv-form-title');
-        if (!titleEl.value || titleEl.value.trim().length === 0) {
-          titleEl.value = ext.extracted?.title || cleanName;
-        }
-
-        // Set cert file URL
-        const certEl = document.getElementById('achv-form-cert');
-        certEl.value = `/api/documents/${doc.id}/view`;
-
-        // Auto-generate description
-        let desc = '';
-        if (ext.textSnippet && ext.textSnippet.trim().length > 30) {
-          const snippetClean = ext.textSnippet.replace(/\s+/g, ' ').substring(0, 280);
-          desc = `Demonstrated excellence in ${cleanName}. Document details: "${snippetClean}..."`;
-        } else {
-          desc = `Awarded credential and verified achievement in ${cleanName}, demonstrating technical proficiency and structured performance benchmarks.`;
-        }
-        document.getElementById('achv-form-desc').value = desc;
-
-        showToast('✓ Achievement details & description auto-generated from document!', 'success');
-      } else {
-        showToast('Upload error: ' + (json.message || 'Could not process document'), 'error');
-      }
-    } catch (err) {
-      showToast('Connection error processing document', 'error');
-    } finally {
-      autoBtn.disabled = false;
-      autoBtn.innerHTML = '<span>✨</span> Auto-Generate';
-    }
-  });
-
   document.getElementById('form-achievement-modal')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (proofStates.achv.controller) {
+      showToast('Wait for the proof upload to finish before saving.', 'warning');
+      return;
+    }
     const id = document.getElementById('achv-form-id').value;
     const payload = {
       title: document.getElementById('achv-form-title').value.trim(),
+      date: document.getElementById('achv-form-date').value.trim(),
       description: document.getElementById('achv-form-desc').value.trim(),
       certFile: document.getElementById('achv-form-cert').value.trim(),
       icon: document.getElementById('achv-form-icon').value.trim() || '🏆'
@@ -4156,6 +4194,7 @@
 
     // Certifications
     openNewCertModal: () => {
+      resetProofAutofill('cert');
       document.getElementById('form-certification-modal')?.reset();
       document.getElementById('cert-form-id').value = '';
       const fileInput = document.getElementById('cert-verify-pdf-file');
@@ -4177,6 +4216,8 @@
     openEditCertModal: (id) => {
       const cert = (currentDraftProfile?.certifications || []).find(c => c.id === id);
       if (!cert) return;
+      window.adminActions.openNewCertModal();
+      document.getElementById('cert-form-desc').value = cert.description || '';
       document.getElementById('cert-form-id').value = cert.id;
       document.getElementById('cert-form-name').value = cert.name || '';
       document.getElementById('cert-form-issuer').value = cert.issuer || '';
@@ -4203,6 +4244,9 @@
 
     // Achievements
     openNewAchvModal: () => {
+      resetProofAutofill('achv');
+      const retry = document.getElementById('btn-achv-auto-fill');
+      if (retry) retry.disabled = false;
       document.getElementById('form-achievement-modal')?.reset();
       document.getElementById('achv-form-id').value = '';
       document.getElementById('modal-achievement-title').textContent = '🏆 Add Achievement';
@@ -4212,6 +4256,8 @@
     openEditAchvModal: (id) => {
       const achv = (currentDraftProfile?.achievements || []).find(a => a.id === id);
       if (!achv) return;
+      window.adminActions.openNewAchvModal();
+      document.getElementById('achv-form-date').value = achv.date || '';
       document.getElementById('achv-form-id').value = achv.id;
       document.getElementById('achv-form-title').value = achv.title || '';
       document.getElementById('achv-form-desc').value = achv.description || '';
@@ -5346,8 +5392,8 @@
       } else if (activeAiTargetType === 'certification') {
         context.name = document.getElementById('cert-form-name')?.value || '';
         context.issuer = document.getElementById('cert-form-issuer')?.value || '';
-        context.issueDate = document.getElementById('cert-form-issue-date')?.value || '';
-        context.credId = document.getElementById('cert-form-cred-id')?.value || '';
+        context.issueDate = document.getElementById('cert-form-date')?.value || '';
+        context.credId = document.getElementById('cert-form-id-val')?.value || '';
       } else if (activeAiTargetType === 'project') {
         context.title = document.getElementById('proj-form-title')?.value || '';
         context.technologies = document.getElementById('proj-form-tech')?.value || '';

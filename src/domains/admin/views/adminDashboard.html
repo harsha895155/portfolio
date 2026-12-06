@@ -1789,6 +1789,7 @@
                 <button type="button" class="btn-sm-sync" style="padding: 0.15rem 0.45rem; font-size: 0.7rem;" onclick="window.adminActions.previewLocalInputFile('exp-verify-offer-file')">👁️ Preview</button>
               </div>
               <input type="file" id="exp-verify-offer-file" class="form-input" accept=".pdf" required>
+            <small id="cert-proof-status" class="form-help" role="status"></small>
             </div>
             <div class="form-group" id="group-completion-file">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
@@ -1928,7 +1929,7 @@
         <!-- STEP 1: UPLOAD CERTIFICATE PDF & PUBLIC CREDENTIAL URL -->
         <div class="card" style="margin-bottom: 1rem; background: rgba(255,255,255,0.02); border-color: rgba(212,168,67,0.3);">
           <h4 style="color: var(--gold2); margin-bottom: 0.2rem;">Step 1: Document Intake &amp; Public Link Verification</h4>
-          <p style="font-size: 0.78rem; color: var(--text-light); margin-bottom: 0.85rem;">Upload the official certificate PDF. The AI extracts credentials, checks for duplicate hashes/records, and verifies against the public URL.</p>
+          <p style="font-size: 0.78rem; color: var(--text-light); margin-bottom: 0.85rem;">Choose the official certificate PDF to fill the date and description from its text. Review both fields before saving. Use the verification button to check the credential separately.</p>
 
           <div class="form-group">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
@@ -1936,7 +1937,7 @@
               <button type="button" class="btn-sm-sync" style="padding: 0.15rem 0.45rem; font-size: 0.7rem;" onclick="window.adminActions.previewLocalInputFile('cert-verify-pdf-file')">👁️ Preview Selected</button>
             </div>
             <input type="file" id="cert-verify-pdf-file" class="form-input" accept=".pdf" required>
-            <small class="form-help">Secure file hash (SHA-256) will be computed to guarantee file integrity and prevent duplicate submissions.</small>
+            <small class="form-help">A readable text layer gives the best results. Scanned PDFs may need manual entry.</small>
           </div>
 
           <div class="form-group">
@@ -2016,8 +2017,9 @@
               <input type="text" id="cert-form-issuer" class="form-input" placeholder="Enter issuing organization (e.g. Amazon Web Services, Coursera)" required>
             </div>
             <div class="form-group flex-1">
-              <label>Issue Date</label>
-              <input type="text" id="cert-form-date" class="form-input" placeholder="Enter issue date or duration (e.g. Sep 2025)">
+              <label for="cert-form-date">Issue or Completion Date</label>
+              <input type="text" id="cert-form-date" class="form-input" placeholder="e.g. 18 Sep 2025 or Sep 2025" maxlength="100">
+              <small class="form-help">Uses the date shown in the PDF, without guessing a missing day.</small>
             </div>
           </div>
           <div class="form-row">
@@ -2079,12 +2081,18 @@
                 <span>✨</span> Auto-Generate
               </button>
             </div>
-            <small class="form-help">Upload document to auto-extract details and generate rich description based on PDF data.</small>
+            <small class="form-help">Selecting a proof file uploads it. Readable PDFs fill the date and description automatically.</small>
+            <small id="achv-proof-status" class="form-help" role="status"></small>
           </div>
 
           <div class="form-group">
             <label>Achievement Title</label>
             <input type="text" id="achv-form-title" class="form-input" placeholder="Enter achievement title (e.g. 1st Place — National Hackathon 2025)" required>
+          </div>
+          <div class="form-group">
+            <label for="achv-form-date">Award or Event Date</label>
+            <input type="text" id="achv-form-date" class="form-input" placeholder="e.g. 18 Sep 2025 or 16–18 Sep 2025" maxlength="100">
+            <small class="form-help">Leave blank if the proof does not give a clear date.</small>
           </div>
           <div class="form-group">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
@@ -2709,6 +2717,6 @@
   <!-- TOAST NOTIFICATION CONTAINER -->
   <div id="toast-container" class="toast-container"></div>
 
-  <script src="/admin-assets/admin.js?v=durable-save-2"></script>
+  <script src="/admin-assets/admin.js?v=pdf-proof-forms-1"></script>
 </body>
 </html>

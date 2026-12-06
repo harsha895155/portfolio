@@ -69,7 +69,7 @@ class CertificateVerificationService {
     let isScanned = false;
 
     try {
-      const parsed = await pdfParse(buffer);
+      const parsed = await pdfParse(Uint8Array.from(buffer));
       rawText = (parsed.text || '').trim();
     } catch (err) {
       logger.warn(`pdf-parse failed on ${filename}, evaluating as scanned document`, err);

@@ -20,7 +20,7 @@ class DocumentService {
     let extractionResult;
     let storageKey;
     try {
-      extractionResult = await documentExtractor.extract(stored.absolutePath, stored.ext);
+      extractionResult = await documentExtractor.extract(stored.absolutePath, stored.ext, manualCategory === 'Achievement' ? 'achievement' : 'certification');
       if (db.cloudRequired || db.cloud) {
         if (!db.cloud?.context.getStore()) throw storageError('Could not start the cloud document upload. Please retry.');
         await cloudDocuments.upload(stored.diskFilename, file.buffer || fs.readFileSync(stored.absolutePath), stored.mimeType);

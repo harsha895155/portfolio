@@ -75,6 +75,7 @@ app.post('/api/profile/publish', requireAuth, profileController.publish);
 app.post('/api/profile/rollback', requireAuth, profileController.rollback);
 
 // ─── PRIVATE DOCUMENT MANAGEMENT ROUTES ─────────────────────────────────────
+app.post('/api/documents/suggest-fields', requireAuth, upload.single('file'), documentController.suggestFields);
 app.post('/api/documents/upload', requireAuth, upload.single('file'), documentController.upload);
 app.get('/api/documents', requireAuth, documentController.list);
 app.get('/api/documents/:id', requireAuth, documentController.getById);

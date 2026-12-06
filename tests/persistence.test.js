@@ -67,7 +67,7 @@ test('admin saves are durable, publishing is explicit, and cloud errors cannot r
         return reply(res, { Key: key, Id: 'fixture-object' });
       }
       if (!objects.has(key)) return reply(res, { message: 'missing object' }, 404);
-      res.writeHead(200, { 'Content-Type': 'image/png' });
+      res.writeHead(200, { 'Content-Type': 'application/pdf' });
       return res.end(objects.get(key));
     }
     assert.equal(url.pathname, '/rest/v1/portfolio_store');
@@ -129,10 +129,25 @@ test('admin saves are durable, publishing is explicit, and cloud errors cannot r
   response = await fetch(first.base+'/api/cms/telemetry-stats',{method:'PUT',headers,body:JSON.stringify({problemsSolved:'51'})});
   assert.equal(response.status,200,await response.text());
 
-  const fixture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=', 'base64');
+  // Synthetic text PDF with two clearly labeled dates and evidence snippets.
+  const fixture = Buffer.from('JVBERi0xLjMKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSCj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9CYXNlRm9udCAvSGVsdmV0aWNhIC9FbmNvZGluZyAvV2luQW5zaUVuY29kaW5nIC9OYW1lIC9GMSAvU3VidHlwZSAvVHlwZTEgL1R5cGUgL0ZvbnQKPj4KZW5kb2JqCjMgMCBvYmoKPDwKL0NvbnRlbnRzIDcgMCBSIC9NZWRpYUJveCBbIDAgMCA1OTUuMjc1NiA4NDEuODg5OCBdIC9QYXJlbnQgNiAwIFIgL1Jlc291cmNlcyA8PAovRm9udCAxIDAgUiAvUHJvY1NldCBbIC9QREYgL1RleHQgL0ltYWdlQiAvSW1hZ2VDIC9JbWFnZUkgXQo+PiAvUm90YXRlIDAgL1RyYW5zIDw8Cgo+PiAKICAvVHlwZSAvUGFnZQo+PgplbmRvYmoKNCAwIG9iago8PAovUGFnZU1vZGUgL1VzZU5vbmUgL1BhZ2VzIDYgMCBSIC9UeXBlIC9DYXRhbG9nCj4+CmVuZG9iago1IDAgb2JqCjw8Ci9BdXRob3IgKGFub255bW91cykgL0NyZWF0aW9uRGF0ZSAoRDoyMDAwMDEwMTAwMDAwMCswMCcwMCcpIC9DcmVhdG9yIChhbm9ueW1vdXMpIC9LZXl3b3JkcyAoKSAvTW9kRGF0ZSAoRDoyMDAwMDEwMTAwMDAwMCswMCcwMCcpIC9Qcm9kdWNlciAoUmVwb3J0TGFiIFBERiBMaWJyYXJ5IC0gXChvcGVuc291cmNlXCkpIAogIC9TdWJqZWN0ICh1bnNwZWNpZmllZCkgL1RpdGxlICh1bnRpdGxlZCkgL1RyYXBwZWQgL0ZhbHNlCj4+CmVuZG9iago2IDAgb2JqCjw8Ci9Db3VudCAxIC9LaWRzIFsgMyAwIFIgXSAvVHlwZSAvUGFnZXMKPj4KZW5kb2JqCjcgMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggMjk1Cj4+CnN0cmVhbQpHYXNiUjBpLFxAJjtCbFhNRGtUKE01KUReREVzK1pXPDRRN1FzS1JqPSNHLzM/T0heWGdrTUwpUS1gKmdtYz0sVjpTR2spOjlYJjg3dWM4OSJdW211OnBdQnBIQHFLU2pMYjllPiNpKSUoWE8yKjxYODBzYypGNU4pQiU9TT8kZFknN1E+V0RjMWEqZiVmNT1LTnA9OGVCZD9jWTM/JTE6XGgtQDg3OU5ua1FYZm1OZG1PR2FFV1JsX1FEbElWLGo+IUInJiFuKjQ6RmAlXzZcZzlyWjA6W08pO3Rba3NbamM1NkJDYiVITUtwY0goTGhlYidjLiQ6QEppOCcrNmc4JkxbLFhLXXM/YzBHU0deY2w8cyNQTzFsWko7dSctOWllZkYnOH4+ZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgOAowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwNjEgMDAwMDAgbiAKMDAwMDAwMDA5MiAwMDAwMCBuIAowMDAwMDAwMTk5IDAwMDAwIG4gCjAwMDAwMDA0MDIgMDAwMDAgbiAKMDAwMDAwMDQ3MCAwMDAwMCBuIAowMDAwMDAwNzMxIDAwMDAwIG4gCjAwMDAwMDA3OTAgMDAwMDAgbiAKdHJhaWxlcgo8PAovSUQgCls8MWMxNzgxOThmYmRmYTUxYjI1OTk1ZDg5ZDQxMDIwNDM+PDFjMTc4MTk4ZmJkZmE1MWIyNTk5NWQ4OWQ0MTAyMDQzPl0KJSBSZXBvcnRMYWIgZ2VuZXJhdGVkIFBERiBkb2N1bWVudCAtLSBkaWdlc3QgKG9wZW5zb3VyY2UpCgovSW5mbyA1IDAgUgovUm9vdCA0IDAgUgovU2l6ZSA4Cj4+CnN0YXJ0eHJlZgoxMTc1CiUlRU9GCg==', 'base64');
+  const certBody = new FormData();
+  certBody.append('file', new Blob([fixture], {type:'application/pdf'}), 'certificate.pdf');
+  let suggestion = await fetch(first.base+'/api/documents/suggest-fields',{method:'POST',headers:{Authorization:headers.Authorization},body:certBody});
+  const certSuggestion = await suggestion.json();
+  assert.equal(suggestion.status,200, JSON.stringify(certSuggestion));
+  assert.equal(certSuggestion.data.date,'20 September 2025');
+  assert.match(certSuggestion.data.description,/Practiced SQL joins/);
+  assert.equal(row.data.documents.length,0);
+  response = await fetch(first.base+'/api/cms/certifications',{method:'POST',headers,body:JSON.stringify({
+    name:'Sample certificate', issuer:'Sample issuer', date:certSuggestion.data.date, description:certSuggestion.data.description
+  })});
+  assert.ok(response.ok,await response.text());
+  assert.equal(row.data.draft.certifications[0].description,certSuggestion.data.description);
+
   const upload = () => {
     const body = new FormData();
-    body.append('file', new Blob([fixture], {type:'image/png'}), 'certificate.png');
+    body.append('file', new Blob([fixture], {type:'application/pdf'}), 'award-proof.pdf');
     body.append('category', 'Achievement');
     return fetch(second.base+'/api/documents/upload',{method:'POST',headers:{Authorization:headers.Authorization},body});
   };
@@ -145,13 +160,17 @@ test('admin saves are durable, publishing is explicit, and cloud errors cannot r
   const uploaded = await response.json();
   assert.equal(response.status,201,JSON.stringify(uploaded));
   assert.equal(row.data.documents.length,1);
+  assert.equal(uploaded.data.extraction.proofFields.date,'18 September 2025');
+  assert.match(uploaded.data.extraction.proofFields.description,/Won first place/);
   const proof = '/api/documents/'+uploaded.data.document.id+'/view';
   assert.equal((await fetch(first.base+proof)).status,404);
   response = await fetch(first.base+proof,{headers});
   assert.equal(response.status,200);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()),fixture);
-  response = await fetch(second.base+'/api/cms/achievements',{method:'POST',headers,body:JSON.stringify({title:'Test proof',certFile:proof})});
+  response = await fetch(second.base+'/api/cms/achievements',{method:'POST',headers,body:JSON.stringify({title:'Test proof',certFile:proof, ...uploaded.data.extraction.proofFields})});
   assert.ok(response.ok,await response.text());
+  assert.equal(row.data.draft.achievements[0].date,'18 September 2025');
+  assert.match(row.data.draft.achievements[0].description,/Won first place/);
   assert.equal((await fetch(first.base+proof)).status,404);
   response = await fetch(second.base+'/api/profile/publish',{method:'POST',headers});
   assert.equal(response.status,200,await response.text());

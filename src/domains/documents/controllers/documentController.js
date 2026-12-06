@@ -3,6 +3,8 @@
  */
 
 const fs = require('fs');
+const pdfParse = require('pdf-parse');
+const { suggestProofFields } = require('../processors/portfolioProofFields');
 const path = require('path');
 const db = require('../../../infrastructure/database/db');
 const cloudDocuments = require('../../../infrastructure/storage/cloudDocuments');
@@ -148,6 +150,19 @@ async function serveDocument(req, res, disposition) {
 }
 
 const documentController = {
+  suggestFields: async (req, res) => {
+    const buffer = req.file?.buffer;
+    if (!buffer || buffer.subarray(0, 5).toString() !== '%PDF-') {
+      return responseHelper.badRequest(res, 'Choose a readable PDF file.');
+    }
+    try {
+      const pdf = await pdfParse(Uint8Array.from(buffer), { max: 10 });
+      return responseHelper.success(res, suggestProofFields(pdf.text, 'certification'), 'PDF suggestions ready');
+    } catch (_) {
+      return responseHelper.badRequest(res, 'Could not read this PDF. Enter the date and description manually.');
+    }
+  },
+
   upload: async (req, res) => {
     try {
       if (!req.file) {

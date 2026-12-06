@@ -5,15 +5,16 @@
 
 const fs = require('fs');
 const pdfParse = require('pdf-parse');
+const { suggestProofFields } = require('./portfolioProofFields');
 const logger = require('../../../shared/utils/logger');
 
 class DocumentExtractor {
-  async extract(filePath, ext) {
+  async extract(filePath, ext, kind) {
     try {
       let rawText = '';
       if (ext === '.pdf') {
         const dataBuffer = fs.readFileSync(filePath);
-        const pdfData = await pdfParse(dataBuffer);
+        const pdfData = await pdfParse(Uint8Array.from(dataBuffer));
         rawText = pdfData.text || '';
       } else if (ext === '.txt') {
         rawText = fs.readFileSync(filePath, 'utf-8');
@@ -30,6 +31,7 @@ class DocumentExtractor {
         docType,
         textSnippet: rawText.substring(0, 500).replace(/\s+/g, ' ').trim(),
         textLength: rawText.length,
+        proofFields: suggestProofFields(rawText, kind),
         extracted
       };
     } catch (err) {
